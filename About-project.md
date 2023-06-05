@@ -22,6 +22,7 @@
     - Square : 2차원 배열을 추상화한 자료구조
 - Score : 점수 관리
 - Game : Card, Field, Score 가지고 게임을 실행
+    - 게임을 진행하는 외부 인터페이스 제공 (ex. move)
 
 ### Move and merge cards
 
@@ -176,7 +177,141 @@ calcScore(): number {
 
 ## View
 
-### 브라우저에 그리기
+2048 게임의 core 로직을 구현한 뒤, 브라우저에서 실행할 수 있도록 붙여 주었습니다.
 
-### New, Move, Merge 애니메이션
+UI는 아래처럼 구성하였습니다.<br>
+기본 배경으로 Field와 Tile을 깔고, Field를 기준으로 Card의 `top`, `left`를 조정해서 카드를 표시합니다.
 
+<img width="450" alt="Screenshot 2023-06-06 at 2 36 48 AM" src="https://github.com/foreknowledge/game-2048/assets/29790944/44dca361-dca0-4703-a0bb-96aeaa31df5c">
+
+### `<GameField>` 컴포넌트
+
+주요 컴포넌트는 Field 렌더링을 담당하는 `<GameField>` 입니다.<br>
+field 데이터를 가지고 Field, Tile, Card를 그리는 역할을 합니다.
+
+화면에 표시하기 위해 먼저 UI 렌더링을 위한 타입을 선언해 줍니다.<br>
+```ts
+type UICard = {
+  // 카드의 위치, 크기 정보
+  top: number;
+  left: number;
+  size: number;
+  // 카드 정보
+  id: number;
+  num: number;
+  // 애니메이션을 위한 정보
+  type: 'new' | 'move' | 'merge';
+};
+```
+
+이제 field 데이터를 이용해 `uiCards: UICard[]`를 생성해서 각 `UICard`를  `<GameCard>` 컴포넌트에서 그려줍니다.<br>
+대략적인 코드는 다음과 같습니다.
+
+```tsx
+// field 데이터를 받아 uiCards를 추출해서 렌더링합니다.
+const GameField = ({ field }: Props) => {
+  const [uiCards, setUICards] = useState<UICard[]>([]);
+
+  useLayoutEffect(() => {
+    const newUICards: UICard[] = [];
+    // field에 있는 모든 카드 대상으로 uiCards를 만든다.
+    field.getAllCards().forEach((card) => {
+      // row, col에 해당하는 tile 찾기 (card의 position 설정을 위해)
+      const { row, col } = field.getCardPos(card.id)!;
+      const tile = grid.children[row * field.size + col] as HTMLElement;
+      
+      // 1. field에서 (병합되어) 사라진 카드 추가
+      // - 현재 카드가 merged card라면(mergeLog가 있다면), 그 재료가 된 카드들을 'move' 타입으로 추가
+      const mergeLog = field.getMergeLog(card.id);
+      if (mergeLog) {
+        mergeLog.cardIds.forEach((id) => {
+          const prevUICard = uiCards.find((uiCard) => uiCard.id === id)!;
+          newUICards.push({
+            ...prevUICard,
+            top: tile.offsetTop,
+            left: tile.offsetLeft,
+            type: 'move',
+          });
+        });
+      }
+      
+      // 2. field에 있는 카드 추가
+      // - 이전에도 있었다면 'move'
+      // - mergeLog가 있다면 'merge'
+      // - 모두 아니라면 'new'
+      const prevUICard = uiCards.find((uiCard) => uiCard.id === card.id);
+      newUICards.push({
+        top: tile.offsetTop,
+        left: tile.offsetLeft,
+        size: tileSize,
+        id: card.id,
+        num: card.num,
+        type: prevUICard ? 'move' : mergeLog ? 'merge' : 'new',
+      });
+    });
+
+    setUICards(newUICards);
+  }, [field]);
+
+  return (
+    <section>
+      <!-- Tiles -->
+      <div>
+        {[...Array(field.size * field.size).keys()].map((i) => (
+          <div key={i} className={styles.gameTile} />
+        ))}
+      </div>
+      <!-- Cards -->
+      {uiCards.map((uiCard) => (
+        <GameCard key={uiCard.id} uiCard={uiCard} />
+      ))}
+    </section>
+  );
+};
+```
+
+### `<GameCard>` 컴포넌트
+
+`<GameCard>` 컴포넌트는 `uiCard` 데이터를 가지고 화면에 그리는 역할을 합니다.<br>
+카드의 애니메이션 효과를 주기 위해서는 `uiCard.type` 정보를 이용합니다.
+- 'new' or 'merge' - 스타일에 `animation` 적용
+- 'move' - `top`, `left` 속성을 변경
+    - `<GameField>`에서 `<GameCard>` 선언할 때 key 값을 부여했기 때문에 React에서 알아서 이동 애니메이션이 적용된다.
+
+```tsx
+const GameCard = ({ uiCard }: { uiCard: UICard }) => {
+  const newAnim = uiCard.type === 'new' ? styles.appear : '';
+  const mergeAnim = uiCard.type === 'merge' ? styles.merge : '';
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+
+  useEffect(() => {
+    // 카드 위치 이동
+    setPos({ top: uiCard.top, left: uiCard.left });
+  }, [uiCard]);
+
+  return (
+    <div
+      className={`${styles.card} ${getCardStyle(uiCard.num)} ${newAnim} ${mergeAnim}`}
+      style={{
+        width: uiCard.size,
+        height: uiCard.size,
+        top: `${pos.top}px`,
+        left: `${pos.left}px`,
+      }}
+    >
+      {uiCard.num}
+    </div>
+  );
+};
+```
+
+여기까지가 렌더링의 핵심 로직이고, 컨트롤 방법이나 점수 표시 등 추가적인 기능을 붙여준 뒤 마무리 했습니다.
+
+# 후기
+
+2048 프로젝트를 통해 React는 게임을 개발하기 위해 적합한 프레임워크는 아니라는 것을 알게 되었습니다.<br>
+React는 상태를 기반으로 화면을 알아서 동기화 하는 '선언적'인 웹 페이지에 적합한 반면, 게임은 상태 보다는 동작을 기반으로 하는 '명령형'에 가깝기 때문에 개념적 충돌을 해결하는 것이 쉽지는 않았습니다.<br>
+코어 로직을 개발할 때까지는 큰 문제가 없었으나, React로 렌더링하는 과정에서 '요소의 크기나 좌표를 알아와야 한다'던지 '애니메이션을 적용'해야 하는 상황에서 어려움을 겪었습니다.
+
+하지만 어쨋든 불가능한 것은 아니었고, 그 과정에서 공부도 많이 되었습니다.<br>
+무엇보다 직접 게임을 만들었고, 누구나 게임을 할 수 있도록 배포도 했기 때문에 뿌듯하고 재미있는 경험이었습니다.
