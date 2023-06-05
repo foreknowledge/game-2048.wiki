@@ -134,16 +134,7 @@ class Field {
   private mergeLogs: { [cid: number]: MergeLog } = {};
 
   private mergeLeft(cards: (Card | null)[]): (Card | null)[] {
-    const mergedCards = [...cards];
-    const N = cards.length;
-
-    for (let i = 0; i < N - 1; i++) {
-      const card = mergedCards[i];
-      if (card === null) continue;
-      for (let t = i + 1; t < N; t++) {
-        const other = mergedCards[t];
-        if (other === null) continue;
-
+    ...
         if (card.num === other.num) {
           const newCard = generateCard(card.num * 2);
           mergedCards[i] = newCard;
@@ -151,9 +142,7 @@ class Field {
           // 병합 된 경우 mergeLog에 추가
           this.mergeLogs[newCard.id] = { cardIds: [card.id, other.id] };
         }
-        break;
-      }
-    }
+    ...
 
     return mergedCards;
   }
